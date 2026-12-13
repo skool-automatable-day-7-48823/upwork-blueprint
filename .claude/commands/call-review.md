@@ -42,7 +42,7 @@ Keep this order:
 - `## Next message`: concise, useful, paste-ready Upwork copy only; otherwise explain why none is needed. Honour commitments and name missing inputs before calling it ready.
 - `## Next step agreed on the call`: quote owner, action, contract form, timing and client's yes, or **none agreed**.
 - `## Nine points`: separate sourced judgments using the canonical scan. Credit information already established in the post/thread; unknown context holds affected judgments and recording, while supported coaching can be shown with its limits.
-- `## Sales call checks`: yes or no, each with its quote: rapport before the pitch, a clear offer tied to their problem, the price said, the timeline said, the next step asked for with a date, and on a closing call the close asked for and the guarantee said ([leak checks](../../references/leak-checks.md)). A no is the first candidate for the one fix.
+- `## Sales call checks`: yes or no, each with its quote: a real connection before the pitch (something you both genuinely share, such as sports, food, travel, work, entrepreneurship or investing, not just a warm chat), a clear offer tied to their problem, the price said, the timeline said, the next step asked for with a date, and on a closing call the close asked for and the guarantee said ([leak checks](../../references/leak-checks.md)). A no is the first candidate for the one fix.
 
 Compare sent deliverables and price wording before interpreting objections. Follow the brief for fit and counterevidence. Invent no promises, capacity, dates, proof or agreement. Keep talk share and question count as context.
 

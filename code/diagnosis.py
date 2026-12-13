@@ -35,6 +35,7 @@ import application_check as letters  # noqa: E402
 import leak  # noqa: E402
 import pipeline  # noqa: E402
 import reviews  # noqa: E402
+import sources  # noqa: E402
 import split_test  # noqa: E402
 import standard  # noqa: E402
 from reviews import (held_calls, parse, save_grades, saved_grades, saved_reviews, save_reviews,  # noqa: E402,F401
@@ -233,6 +234,18 @@ def sent_letters(jobs):
 
 
 RESULT = re.compile(r'\d+(?:\.\d+)?\s?%|\$\s?\d|\b\d+x\b|\bfrom \d+ to \d+\b', re.I)
+# A result in money: a currency amount, or a number next to sales, revenue, profit or money saved.
+MONEY = re.compile(r'[$£€]\s?\d|\b\d[\d,.]*\s?k?\s?(?:usd|eur|gbp|dollars?)\b'
+                   r'|\b\d[\d,.]*\s?[%kx]?\s+(?:more\s+|in\s+|extra\s+)?(?:sales|revenue|profit|in savings)\b'
+                   r'|\b(?:sales|revenue|profit|savings)\b[^.\n]{0,25}?\d', re.I)
+
+
+def result_item(found, money, n):
+    """A result with a number, mostly money: numbers with none in money is weak (Jono, 13 December 2026)."""
+    status = share_status(found, n)
+    if status == 'ok' and money < found / 2:
+        status = 'weak'
+    return item('result', status, f"{found} of {n} give a result with a number. {money} of them in money.")
 
 
 def measured_letters(jobs):
@@ -249,14 +262,13 @@ def measured_letters(jobs):
     own = count(lambda job, body: any(w in card(body) for w in re.findall(r"[\w']+", str(job.get('title', '')).lower())
                                       if len(w) > 3 and w not in trade))
     result = count(lambda job, body: bool(RESULT.search(body)))
+    money = count(lambda job, body: bool(RESULT.search(body) and MONEY.search(body)))
     offer = count(lambda job, body: bool(letters.OFFER.search(body) or any(r in body.lower() for r in letters.RISK)))
-    question = count(lambda job, body: '?' in body)
     return {
         'opener': item('opener', share_status(n - filler, n), f"{n - filler} of your last {n} open without filler such as \"Hi, I'm\"."),
         'personal': item('personal', share_status(own, n), f"{own} of {n} name their job in the first lines."),
-        'result': item('result', share_status(result, n), f"{result} of {n} give a result with a number."),
+        'result': result_item(result, money, n),
         'offer': item('offer', share_status(offer, n), f"{offer} of {n} make an offer with a guarantee."),
-        'question': item('question', share_status(question, n), f"{question} of {n} ask the client a question."),
     }
 
 
@@ -459,7 +471,8 @@ def facts(now=None):
     calls_in_test = [u['job_id'] for u in live['units']] if live and live['stage'] == 'call' else []
     return {'week': snapshot['week'], 'stuck': stuck, 'areas': filled(measure_all(jobs, snapshot, now)),
             'calls_to_grade': calls_todo, 'threads_to_review': threads_todo, 'test': test, 'calls_in_test': calls_in_test,
-            'bio_video_transcript': str(bio_video_path()) if bio_video_path().is_file() else None}
+            'bio_video_transcript': str(bio_video_path()) if bio_video_path().is_file() else None,
+            'sources': sources.check(jobs, now, profile(), bio_video_path())}
 
 
 # ---------------------------------------------------------------- save
@@ -605,6 +618,8 @@ def judged_item(area, part, base, mine):
 def validate(payload, expected):
     need(isinstance(payload, dict) and isinstance(payload.get('areas', {}), dict), 'send {"areas": {...}, "calls": [...], "threads": [...]}.')
     need('movers' not in payload, 'movers live on each stage: areas.<stage>.movers.')
+    gaps = sources.missing(expected.get('sources') or [])
+    need(not gaps, 'get every source before the scorecard is filled in. ' + ' '.join(f"{g['name']}: {g['route']}" for g in gaps))
     stuck = expected['stuck']
     need(not expected.get('calls_to_grade'),
          'grade every call first, whatever the stuck stage: ' + ', '.join(c['job_id'] for c in expected.get('calls_to_grade') or []))

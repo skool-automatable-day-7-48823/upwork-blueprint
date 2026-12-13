@@ -26,9 +26,14 @@ Leaks when: the reply rate is below target (platform average 7.45%, GigRadar).
 - Never opened means the row lost: profile photo, title, rate, the letter's first two lines, how late the bid was.
 - Opened with no reply means the inside lost:
   - the proposal: client's problem first, one matching proof, the offer, the ask (`/proposal`'s formula)
-  - the Loom: about their job inside the first 10 seconds, not "Hi, my name is"
+  - results as a number, money first (earned or saved), then time saved, pain avoided, fun or status
+  - proof not strong enough yet: post a job in the community offering to work for free, for experience,
+    a case study and a video testimonial
+  - the close: warm and human ("I really look forward to chatting with you soon"), never a scripted line
+  - the video: one ready-made video per service, sent with every proposal, opening on the problem, not
+    "Hi, my name is". A custom video only for a job they really want: speed beats a custom video
   - the profile: bio video, bio built on the formula in `references/profile.md`, pricing against the market, portfolio pieces that match the job
-Test: `proposal` for the letter or the Loom; `profile` for the profile, before against after.
+Test: `proposal` for the letter or the video; `profile` for the profile, before against after.
 
 ## 2. Conversations
 
@@ -42,7 +47,8 @@ Test: `messages`, such as two call times against an open question.
 
 Leaks when: booked calls don't happen, or held calls go nowhere. Read the Fireflies
 transcripts (`references/call-transcript.md`).
-- Rapport: small talk and their goal before the pitch
+- A real connection: something you both genuinely share (sports, food, travel, work, entrepreneurship,
+  investing), not just a warm chat
 - A clear offer: the solution in one or two sentences, tied to their problem
 - Price said out loud
 - Timeline said out loud

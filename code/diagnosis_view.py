@@ -21,6 +21,7 @@ import application_check as letters  # noqa: E402
 import diagnosis  # noqa: E402
 import pipeline  # noqa: E402
 import reviews  # noqa: E402
+import sources  # noqa: E402
 import standard  # noqa: E402
 
 NOT_YET = 'Not checked yet. Run /analytics.'
@@ -143,6 +144,8 @@ def view(now=None):
             'saved_at': (saved or {}).get('saved_at'), 'stuck': stuck, 'headline': verdict.get('headline'),
             'reason': verdict.get('reason') or verdict.get('sentence') or (saved or {}).get('reason'), 'funnel': funnel, 'stages': stages,
             'sample': bool((saved or {}).get('sample')),
+            # Every source the scorecard needs, ready or not; the sample brings its own.
+            'sources': [] if (saved or {}).get('sample') else sources.check(jobs, now, diagnosis.profile(), diagnosis.bio_video_path()),
             'labels': {'calls': {c['key']: c['name'] for c in standard.CALL_ITEMS_FULL},
                        'conversation': {c['key']: c['name'] for c in standard.THREAD_ITEMS}}}
 

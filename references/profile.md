@@ -150,7 +150,9 @@ specific it is.
 **Social proof is who vouches and what the member was trusted with, never a project result:** the
 results have their own part, and the video script follows the same five parts.
 **Answer a fear**, usually "it will not break" or "you will own it".
-**Close with one imperative plus permission**, such as "send me what you have, even if it is messy".
+**Close warm and human**, such as "I really look forward to chatting with you soon" or "I really look
+forward to jumping on a call with you soon". Never a scripted line such as "send me what you have, even
+if it is messy": it reads as AI (ruling of 13 December 2026).
 
 **What goes into the hook and the three bullets:** the highest tiers the member holds (Rank the
 proof), strongest first, with numbers: a video testimonial or detailed case study, leads gained,

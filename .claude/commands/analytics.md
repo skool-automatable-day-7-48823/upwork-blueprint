@@ -30,8 +30,8 @@ the old way and becomes the default once it is about 80% likely to win.
 
 Refresh evidence, transcribe the bio video, review every conversation and call, judge every check
 on every stage, name the problem and the fix, run or read the split test, agree this week's goals. First-run preparation may take longer. Wait for missing sources and goal
-agreement. Missing evidence or too few finished cases can leave a stage unknown; coaching
-continues. Run on the member's Analytics day. Upwork access is read-only; nothing is sent.
+agreement. Every source is fetched first (`code/sources.py`): only the call recorder may stay missing.
+Too few finished cases can leave a check unknown; coaching continues. Run on the member's Analytics day. Upwork access is read-only; nothing is sent.
 
 ## 1. Prepare and refresh
 
@@ -56,9 +56,29 @@ Mark historical imports as imported; preserve existing matched leads and disclos
 
 Ask only for reconnection or evidence the tools cannot supply. Code and its errors define accepted inputs; never edit pipeline data directly.
 
+### Get every source first
+
+Every member sees the exact same scorecard, so every member brings the same sources (Jono, 13 December
+2026). Run `python3 code/sources.py` and get every source it marks missing before Step 3, in order:
+
+- **Upwork connected and synced today.** Not connected: walk them through README "Connect Upwork" and
+  wait. Never fill in a scorecard from stale or missing Upwork data.
+- **Your profile saved.** Run /profile so it saves the title, bio, rate, skills, photo, portfolio and video link.
+- **Your bio video transcribed.** `python3 code/loom.py bio <video link>`. A missing tool: run `./setup.sh`,
+  then again. No video on the profile is not a gap: the scorecard marks it bad.
+- **Every sales call recorded.** Ask whether they record their calls. If not, they install a note taker
+  now, before the next call: Fireflies, Fathom (free) or Meetily (free and open source, runs on their own
+  computer: github.com/Zackriya-Solutions/meetily). The client is always told the call is recorded
+  ([Upwork compliance](../../references/upwork-compliance.md), part 9). Then get every held call's full
+  transcript through [call transcript](../../references/call-transcript.md). This is the only source that
+  may stay missing, and only after they have been offered all three.
+
+Run `python3 code/sources.py` again until only the recorder can be missing. `diagnosis.py save`
+refuses the week while any other source is missing, and the dashboard lists every missing one at the top.
+
 ## 2. Recover source evidence and missed weeks
 
-Obtain calls through [call transcript](../../references/call-transcript.md): Fireflies first when the member uses it, then whatever note taker they use (Fathom, Otter, tl;dv, Zoom or Upwork's own). Every held call without a transcript shows on the scorecard as a gap with that route. A recap proves held, never its absence a no-show. Requested meetings remain requested; preserve sessions and reschedules. Reuse `jobs/<id>/call-review.md`; invoke [/call-review <id>](call-review.md) only for an unreviewed session. Preserve verified session identity, language and completeness; a summary or excerpt cannot support a whole-call review.
+Obtain calls through [call transcript](../../references/call-transcript.md): Fireflies first when the member uses it, then whatever note taker they use (Fathom, Meetily, Otter, tl;dv, Zoom or Upwork's own). Every held call without a transcript shows on the scorecard as a gap with that route. A recap proves held, never its absence a no-show. Requested meetings remain requested; preserve sessions and reschedules. Reuse `jobs/<id>/call-review.md`; invoke [/call-review <id>](call-review.md) only for an unreviewed session. Preserve verified session identity, language and completeness; a summary or excerpt cannot support a whole-call review.
 
 Then run:
 
@@ -102,6 +122,17 @@ like, why it matters and how to fix it. Every check says where its answer comes 
     No video is `missing` on every bio video check, never skipped.
   - **the offer**: every offer sent after a call (`jobs/<id>/proposal.md`) and the thread around it.
     Urgency and scarcity pass only when true; an invented deadline is `missing`.
+
+**House rules for judging** (Jono, 13 December 2026):
+- Videos are ready-made, one per service. Never mark a proposal down for a video that is not custom:
+  speed beats a custom video, so the letter is customised and the video is not.
+- Results lead with money, earned or saved. Then time saved, pain avoided, fun or status.
+- Proof not strong enough yet: the fix is to post a job in the community offering to work for free, for
+  experience, a case study and a video testimonial.
+- Closes are warm and human ("I really look forward to chatting with you soon"). A scripted line such as
+  "send me what you have, even if it is messy" reads as AI and is `weak`.
+- A call has a real connection only when you both genuinely bonded over something you share: sports,
+  food, travel, work, entrepreneurship, investing. A polite, warm chat alone is `weak`.
 
 **Judge every `claude` check on every stage, every week**, not only the stuck one. Statuses: `ok`,
 `weak`, `missing`, `unknown`. `unknown` needs the reason in the note ("No offers sent in the last 28
@@ -156,7 +187,7 @@ Judge from the coach brief, the full post and the verified thread or call. Every
 
 For chats, paginate read-only `get_messages` / `list_messages` to documented exhaustion and read oldest first. Judge the client's question answered and a clear ask for a call, an Upwork meeting invite or two times. Timing comes from code. Honour stated decisions and agreed steps; count patterns only through code.
 
-The comparable call scan covers: (1) opening/agenda within two minutes; (2) current state; (3) problem and cost; (4) goal/scope; (5) budget before price; (6) decision maker/timeline; (7) distinguishing proof addressing the client's concern; (8) objections invited/handled; (9) agreed next step on Upwork, owner, terms and deadline. Credit sourced information already established; explain inapplicable points. Reuse the full saved review, exact turning quotes, better wording, fix, example, read and next message. If its original scan was not recorded, use `/call-review` to record it without new judgment; otherwise name the writer gap. On top of the nine points, check the sales-call and closing items in [leak checks](../../references/leak-checks.md): rapport, a clear offer, price said, timeline said, the close asked for.
+The comparable call scan covers: (1) opening/agenda within two minutes; (2) current state; (3) problem and cost; (4) goal/scope; (5) budget before price; (6) decision maker/timeline; (7) distinguishing proof addressing the client's concern; (8) objections invited/handled; (9) agreed next step on Upwork, owner, terms and deadline. Credit sourced information already established; explain inapplicable points. Reuse the full saved review, exact turning quotes, better wording, fix, example, read and next message. If its original scan was not recorded, use `/call-review` to record it without new judgment; otherwise name the writer gap. On top of the nine points, check the sales-call and closing items in [leak checks](../../references/leak-checks.md): a real connection, a clear offer, price said, timeline said, the close asked for.
 
 Separate stated, observed and unknown loss reasons. Save assessments only through:
 
