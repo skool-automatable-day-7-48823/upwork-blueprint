@@ -1,26 +1,35 @@
 ---
-description: "Your weekly check-in: finds the one step in your Upwork funnel that is losing you deals, tells you the fix, and split tests it until a winner is clear."
+description: "Your weekly check-in: fills in the standard scorecard (every stage, every check, good and bad), finds the stage losing you deals, says why and how to fix it, and split tests the fix."
 argument-hint: ""
 ---
 
 # /analytics
 
-**One job: find the one area where the member is losing deals, and fix it.** The member is
-usually a first-time freelancer, not an analyst. They quit because they feel overwhelmed, never
-for lack of data, so everything they see is calm, plain and short.
+**One job: find exactly where the member is losing deals, why, and how to fix it, on a scorecard
+that is the same for every member.** Every member's dashboard shows the same four stages, the same
+parts and the same checks, in the same order ([code/standard.py](../../code/standard.py); print it
+with `python3 code/standard.py`). Nothing is hidden and nothing is skipped: every check is judged
+every week, good or bad, and a check with no data says so and what to supply.
 
-Pick one area. Fix everything in it that is clearly holding them back, all at once, with big
-changes first: a new proposal template, a re-recorded video, a rebuilt bio. Never a one-sentence
-tweak, and never a list of things across their whole business. The whole new version is then
-tested against the old way, and it becomes the default once it is about 80% likely to win.
+The four stages, each one arrow of the funnel:
 
-The area is usually at the top first: enough proposals to the right jobs, then replies, then
-conversations, sales calls, after the call, closing. Fix the top and the area moves down.
+1. **Proposals**: do clients reply? Three parts decide it: **the proposal**, **the bio** and **the bio
+   video**, plus the sending habits (volume, speed, which jobs). For about 99% of members this is the stage.
+2. **Messages**: do replies turn into a booked call? Every conversation is read and reviewed.
+3. **Sales calls**: do calls turn into an offer? Every call transcript is pulled (Fireflies, Fathom,
+   Otter, tl;dv, Zoom or Upwork) and graded, and the coaching runs across all of them.
+4. **Closing the deal**: do offers turn into a contract? The offer is checked for price, urgency,
+   scarcity, a free first step (a demo or a portion done free), a guarantee, the ask, negotiation and follow-up.
+
+The stuck stage is the first one below its aim, top first. It gets 1 to 3 movers: **the problem**,
+**why it is a problem** (their own data) and **how to fix it**, big changes first: a new proposal
+template, a re-recorded bio video, a rebuilt bio. The biggest testable one is split tested against
+the old way and becomes the default once it is about 80% likely to win.
 
 ## ROADMAP
 
-Refresh evidence, find the leaking stage, name the fix, run or read its split test, agree
-this week's goals. First-run preparation may take longer. Wait for missing sources and goal
+Refresh evidence, transcribe the bio video, review every conversation and call, judge every check
+on every stage, name the problem and the fix, run or read the split test, agree this week's goals. First-run preparation may take longer. Wait for missing sources and goal
 agreement. Missing evidence or too few finished cases can leave a stage unknown; coaching
 continues. Run on the member's Analytics day. Upwork access is read-only; nothing is sent.
 
@@ -49,7 +58,7 @@ Ask only for reconnection or evidence the tools cannot supply. Code and its erro
 
 ## 2. Recover source evidence and missed weeks
 
-Obtain calls through [call transcript](../../references/call-transcript.md): Fireflies first when the member uses it. A recap proves held, never its absence a no-show. Requested meetings remain requested; preserve sessions and reschedules. Reuse `jobs/<id>/call-review.md`; invoke [/call-review <id>](call-review.md) only for an unreviewed session. Preserve verified session identity, language and completeness; a summary or excerpt cannot support a whole-call review.
+Obtain calls through [call transcript](../../references/call-transcript.md): Fireflies first when the member uses it, then whatever note taker they use (Fathom, Otter, tl;dv, Zoom or Upwork's own). Every held call without a transcript shows on the scorecard as a gap with that route. A recap proves held, never its absence a no-show. Requested meetings remain requested; preserve sessions and reschedules. Reuse `jobs/<id>/call-review.md`; invoke [/call-review <id>](call-review.md) only for an unreviewed session. Preserve verified session identity, language and completeness; a summary or excerpt cannot support a whole-call review.
 
 Then run:
 
@@ -62,42 +71,76 @@ Register or deploy nothing. A failed check is a source gap, never a human click.
 
 Ask for each unavailable source through its exact recovery route; hold affected claims if code cannot preserve the history.
 
-## 3. Check every factor at that step
+## 3. Fill in the whole scorecard
 
-Compute's `verdict` names the step: the first one below its aim, top first. Use it unchanged; its `headline`, `reason` and `funnel_five` are what the member sees. Then run:
+Compute's `verdict` names the stuck stage: the first one below its aim, top first. Use it unchanged;
+its `headline` and `reason` head the scorecard. Then gather the member's own material:
 
 ```bash
+python3 code/diagnosis.py media                 # photo and portfolio images, and the bio video link
+python3 code/loom.py bio <bio video link>       # the bio video, word for word, and a frame every 5 seconds
 python3 code/diagnosis.py facts
 ```
 
-It prints all four stages (Proposals, Messaging, Calls, Offers), marks the stuck one, lists calls still to grade and the running split test. Each stage has sections, one thing each, and each section lists its items with the standard and source beside them. Every item says where its answer comes from:
+`facts` prints the whole standard: all four stages, every part and every check, with what good looks
+like, why it matters and how to fix it. Every check says where its answer comes from:
 
-- `code`: counted by code from the pipeline, sent letters, threads and transcripts (volume, speed, job crowd, proposal parts, reading grade, call asked, talk time, call length, offer follow-up). Never typed in.
-- `calls`: each held call graded **once** from its transcript, saved to `jobs/<id>/call-grade.json` with the transcript's fingerprint, and added up across every call in the last 28 days. Grade every call in `calls_to_grade` every week, whatever the stuck stage; a call is regraded only when its transcript changes. A call without a transcript shows as a gap, never hidden.
-- `claude`: read from the member's own material, then judged against the printed standard:
-  - profile: `python3 code/diagnosis.py media` downloads the photo and portfolio images to `data/profile-media/`; open and look at each. The **bio video** is the profile's own video and is required. Title, bio and rate come from the connector.
-  - proposal videos: `python3 code/loom.py <id> <url>` for the transcript, `python3 code/loom.py frames <id> <url>` and look at every frame: smiling, eye contact, energy, their site on screen. Judge only videos linked in sent proposals, never the bio video or portfolio videos.
-  - portfolio: each piece's media, matched against the jobs they bid on.
+- `code`: counted by code from the pipeline, sent letters, threads, transcripts and the saved profile. Never typed in.
+- `threads`: each conversation in `threads_to_review` read in full, oldest first, and reviewed **once**:
+  every thread check graded (`ok`, `weak`, `missing`, or `na` when it did not apply), what went right,
+  what went wrong, and the one thing to send differently. Saved beside the thread with its fingerprint;
+  reviewed again only when the thread changes.
+- `calls`: each call in `calls_to_grade` graded **once** from its whole transcript the same way, with what
+  went right, what went wrong and how it could have gone better. Regraded only when the transcript or
+  the checklist changes.
+- `claude`: read from the member's own material and judged against the printed standard:
+  - **the proposal**: the last 12 sent letters (`jobs/<id>/application.sent.md`) and, for each Loom linked
+    in them, `python3 code/loom.py <id> <url>` and `python3 code/loom.py frames <id> <url>`: look at every frame.
+  - **the bio**: title, overview, rate, skills and portfolio from the saved profile; look at the photo
+    and portfolio images. Judge it against the five-part bio formula in [profile](../../references/profile.md).
+  - **the bio video**: the transcript in `data/profile-video.md` and every frame in `data/profile-video-frames/`.
+    No video is `missing` on every bio video check, never skipped.
+  - **the offer**: every offer sent after a call (`jobs/<id>/proposal.md`) and the thread around it.
+    Urgency and scarcity pass only when true; an invented deadline is `missing`.
 
-Judge the **stuck stage in full**; other stages show what code measured, and unchecked items are hidden. Statuses: `ok`, `missing`, `weak`, `optional`, `unknown` (never a guess). Section ratings are computed from items, never typed.
+**Judge every `claude` check on every stage, every week**, not only the stuck one. Statuses: `ok`,
+`weak`, `missing`, `unknown`. `unknown` needs the reason in the note ("No offers sent in the last 28
+days"), never a guess. Part ratings are computed from items, never typed.
 
-Then be a coach. Each stage opens on its **movers**: the 1 to 3 changes that get 90% of that stage's result, each with the data behind it, shown at the top of the stage. Big swings only: a new proposal structure, a new call plan, a new offer. Never a one-sentence tweak, never fluff. The stuck stage always has them; Calls has them once 3 or more graded calls show a problem; any other stage may. A stage can also carry a **coach's note**, 1 to 3 lines on the biggest mistakes, from their own calls, threads and letters. **Exactly one mover of the stuck stage carries the split test**: the highest one that can be tested (a habit such as volume or speed is just done, `"habit": true`).
+**Write out every reason.** Each part gets `good` and `bad`: every reason it is good and every reason
+it is bad, each a short line with the number or the quote from their own material. Leave nothing out
+and do not soften it. Only a part where every check is unknown may have neither.
 
-**The mover audit.** Before saving, ask of each mover: if they did only this, would that stage's number move, and does their own data prove the problem? Code then checks, and refuses a mover that fails:
-- it cites `evidence`, the items that prove it, as `area.section.item` from facts, all from its own stage
-- every cited item is `missing` or `weak`, and at least one is measured from their data (`code` or `calls`). A gap against a standard alone, such as how the profile looks, stays in the checks; it is not a mover
+Then be a coach. Each stage can open on its **movers**: the problem (`title`), why it is a problem
+(`why`, their own data) and how to fix it (`do`), 1 to 3 changes that get 90% of that stage's result.
+Big swings only: a new proposal structure, a new call plan, a new offer. Never a one-sentence tweak.
+The stuck stage always has them; Messages and Sales calls have them once 3 or more reviews show a
+problem; any other stage may. A stage can carry a **coach's note**, 1 to 5 lines on the patterns across
+all its conversations or calls. **Exactly one mover of the stuck stage carries the split test**: the
+highest one that can be tested (a habit such as volume or speed is just done, `"habit": true`).
+
+**The mover audit.** Before saving, ask of each mover: if they did only this, would that stage's number
+move, and does their own data prove the problem? Code then checks, and refuses a mover that fails:
+- it cites `evidence`, the items that prove it, as `area.part.item` from facts, all from its own stage
+- every cited item is `missing` or `weak`, and at least one is measured (`code`, `threads` or `calls`).
+  A gap against a standard alone stays in the checks; it is not a mover
 - the evidence covers 3 or more cases ("0 of 1" is an anecdote)
 - every number in `why` appears in the cited items
 
-Fewer movers is fine. One real change beats three where two are filler. Save:
+Save everything in one go:
 
 ```bash
 python3 code/diagnosis.py save --file -
 ```
 
-`{"areas": {"replies": {"movers": [{"title": "...", "why": "<their data>", "do": "...", "evidence": ["replies.proposal.result"], "test": {"stage": "proposal", "a": "<what they send now>", "b": "<the whole new version>", "b_checks": ["question", "offer", "video"]}}], "sections": [{"key": "proposal", "items": [{"key": "proof", "status": "missing", "note": "No client named."}]}]}, "calls": {"movers": [...]}}, "calls": [{"job_id": "<id>", "checks": {"rapport": {"status": "ok", "quote": "..."}, ...}, "better": "<one line>", "followed": "A"}]}`
+`{"areas": {"replies": {"movers": [{"title": "<the problem>", "why": "<their data>", "do": "<the fix>", "evidence": ["replies.proposal.opener"], "test": {"stage": "proposal", "a": "<what they send now>", "b": "<the whole new version>", "b_checks": ["question", "offer", "video"]}}], "parts": [{"key": "proposal", "good": ["..."], "bad": ["..."], "items": [{"key": "proof", "status": "missing", "note": "No client named."}]}]}, "conversations": {...}, "calls": {"coach": ["..."], "movers": [...], "parts": [...]}, "closing": {...}}, "threads": [{"job_id": "<id>", "checks": {"answered": {"status": "ok", "quote": "..."}, ...}, "right": ["..."], "wrong": ["..."], "better": "<one line>"}], "calls": [{"job_id": "<id>", "checks": {"agenda": {"status": "missing", "quote": "..."}, ...}, "right": ["..."], "wrong": ["..."], "better": "<one line>", "followed": "A"}]}`
 
-Saving starts the mover's test. While a test runs, leave `test` out: it stays on the first mover of its stage, and save refuses if that stage has none (ship or stop it first). `followed` is needed only for a call in a running call test: which way the call actually went, from the transcript. Code refuses: edited measured items, a stuck stage judged in part or without movers, any ungraded call, a mover that fails the audit, more than three on a stage, and anything but one test on the stuck stage.
+Saving starts the mover's test. While a test runs, leave `test` out: it stays on the first mover of its
+stage, and save refuses if that stage has none (ship or stop it first). `followed` is needed only for a
+call in a running call test. Code refuses: edited measured items, any `claude` check left out on any
+stage, a part with data but no good or bad written, any unreviewed conversation or ungraded call, a
+stuck stage without movers, a mover that fails the audit, more than three on a stage, and anything but
+one test on the stuck stage.
 
 Use compute's unchanged output for every number, state, focus, period and evidence population. Read leads with:
 
@@ -105,7 +148,7 @@ Use compute's unchanged output for every number, state, focus, period and eviden
 python3 code/pipeline.py get <id>
 ```
 
-Prepare a full evidence inventory first run. Otherwise review at most five cases from the stuck step plus urgent exceptions and disclose sampled IDs and unreviewed coverage. Read every reply thread without a call or offer when the step is conversations, and every call transcript when it is calls or later.
+Read every conversation and every call transcript in the window, whatever the stuck stage.
 
 ### Coaching rubrics
 
@@ -151,17 +194,21 @@ Each early week improves one habit, checks use of the prior fix, resolves low ac
 
 Ask for source gaps or a decision needed to resolve a supported obstacle; recommendations alone do not save goals.
 
-## 6. Preserve the app presentation
+## 6. The dashboard is the standard scorecard
 
-Claude carries the saved code presentation into exactly **This week** and **Your numbers**; no separate calculation or speculative content. Achievements (badges, rank, score) and the separate conversations view are hidden from members: chats and calls are judged inside their own steps. All disclosures expand inline, with no drawers/dialogs. Evidence opens Leads filtered to exact row IDs across all statuses without opening its drawer; Back restores the same analytics subtab and scroll. Call coaching, full reviews and turning moments stay inline; deeper coaching uses `/call-review`.
+The analytics page reads `code/diagnosis_view.py` and shows the same layout for every member, in
+this order: where they are losing deals (the stuck stage, compute's reason, the four stage boxes with
+their counts), **Fix this first** (the stuck stage's problem, why and fix, with the running test), then
+all four stages in full. Each stage shows its count, its movers and coach's note, and every part: the
+part's rating, every reason it is good and bad, the member's own material word for word (the latest
+proposal, the bio, the bio video transcript), and every check with what was found, what good looks
+like, why it matters and how to fix it. Messages lists every reviewed conversation and Sales calls
+every graded call, each with what went right, what went wrong and what to do next time.
 
-This week leads with the stuck step, the clickable funnel, that step's checks and the test. The complete scorecard is the **Your numbers** tab. Habit rows show THIS WEEK against the prior four-week average; fewer than three opportunities use the four-week average as the main value with a sample note. Result rates use 28 days versus prior 28 days. Preserve evidence, histories and returned comparisons. Unknown is never zero. Call rate links to stalled replies in Conversations.
-
-Each scorecard row's detail has one **Open these N leads →** button opening Leads filtered to that row's exact IDs, with no embedded lead list. The chart uses actual week labels, faint horizontal ladder bands labelled at right, and value labels above bars without overlap. Accent only the current bar; keep others neutral and fit height to content. The right column has at most three short lines: the count in one sentence, one job-fit finding only when present, and the market reference with a **Source** link rather than a raw URL. Omit Possible range text.
-
-Conversations retains Chats and Calls, actual titles/dates, review markers, criterion charts, supported patterns and full inline reviews. Default to this week, sort by importance, three rows per section plus Show all; criterion selection reveals all affected rows. Missing sources show their supply route. Achievements retains the badge gallery, targeted badge, rank/progress, score history, current/best commitment streak and goals that worked.
-
-Use `python3 code/analytics.py compute --file -` for presentation. No member question is needed; name code gaps. This command cannot claim measured UI or real-account acceptance.
+Nothing is filtered: a check with no data shows as not checked with what to supply. Before the first
+check-in the page still shows the whole scorecard, with code's own counts filled in. The **Your
+numbers** tab keeps the weekly scorecard of rates. Achievements stay hidden. Claude never builds a
+separate page or summary in place of this one: the member's screen and every other member's look the same.
 
 ## 7. Agree the fixes, record and read back
 

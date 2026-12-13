@@ -1,13 +1,14 @@
 # Leak checks
 
-The sections and items /analytics checks at each step live in `code/diagnosis.py` (SECTIONS),
-each with its standard and source; this file explains the thinking behind them.
+Every check /analytics fills in lives in `code/standard.py`, each with what good looks like, why it
+matters, how to fix it and its source; `python3 code/standard.py` prints them all. This file explains
+the thinking behind them.
 
-Code decides the step: the first one below its aim, top first. Fix the top, and the step moves
-down. At that step every section is listed with every angle of it, so the member sees how they
-are doing on each. Each stage opens on 1 to 3 movers, the big changes that get 90% of its result,
-and the highest one on the stuck stage that can be tested is split tested ([split tests](split-tests.md)).
-Never a one-sentence tweak.
+Code decides the stuck stage: the first one below its aim, top first. Fix the top, and the stage moves
+down. Every stage is checked in full every week, so the member sees how they are doing on every check,
+good or bad, and every member's scorecard looks the same. The stuck stage opens on 1 to 3 movers (the
+problem, why it is a problem, how to fix it), the big changes that get 90% of its result, and the
+highest one that can be tested is split tested ([split tests](split-tests.md)). Never a one-sentence tweak.
 
 ## 0. Volume and the right jobs
 

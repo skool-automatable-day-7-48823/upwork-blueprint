@@ -183,6 +183,9 @@ def write(folder=None, own=None):
         jobs = beside(json.loads(pathlib.Path(own).read_text(encoding='utf-8')), jobs)
     (folder / 'jobs.json').write_text(json.dumps(jobs, ensure_ascii=False, indent=1), encoding='utf-8')
     (folder / 'sync.json').write_text(json.dumps({'synced_at': datetime.datetime.now(UTC).isoformat()}), encoding='utf-8')
+    # A filled-in sample scorecard, so the demo's analytics page shows a finished weekly check-in.
+    import demo_scorecard
+    demo_scorecard.write(folder)
     return folder
 
 

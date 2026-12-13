@@ -571,11 +571,11 @@ def event_progress(jobs, saved, today):
 
 
 def diagnosis_state():
-    """This week's rated checks for the stuck step, or None. A broken file is named, never fatal."""
+    """The standard scorecard, every stage and check, always whole. A broken file is named, never fatal."""
     try:
-        import diagnosis
-        return diagnosis.load()
-    except (ImportError, OSError, ValueError, SystemExit) as problem:
+        import diagnosis_view
+        return diagnosis_view.view()
+    except (ImportError, OSError, ValueError, KeyError, SystemExit) as problem:
         print(f'The checks could not be read: {problem}', file=sys.stderr)
         return None
 

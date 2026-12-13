@@ -1,31 +1,27 @@
 #!/usr/bin/env python3
-"""Every stage checked, the few things that matter most named, all from the member's own data.
+"""The standard scorecard, filled in from the member's own data: every stage, every part, every check.
 
-Four stages, one per arrow of the funnel: Proposals, Messaging, Calls, Offers. Each stage has
-a few sections, one thing each, and every item in a section says how the member is doing.
+Every member gets the same four stages, the same parts and the same checks (standard.py), and every
+check is shown, good or bad. Nothing is hidden: a check with no data says so and what to supply.
 
-Where the numbers come from, so nothing is a guess:
-    code     counted from the pipeline, the sent letters, the threads and the call transcripts
-    calls    each call graded once from its transcript, saved beside it (jobs/<id>/call-grade.json)
-             and added up here across every call in the window; a call is regraded only if its
-             transcript changed
-    claude   read from the member's own material (profile, photo, portfolio, the proposal video)
-A section's rating comes from its items, never typed in: anything missing is holding them back.
+Where each answer comes from, so nothing is a guess:
+    code     counted from the pipeline, the sent letters, the threads, the transcripts and the profile
+    threads  each conversation reviewed once from its full thread (reviews.py), counted across threads
+    calls    each call graded once from its transcript (reviews.py), counted across calls
+    claude   judged from the member's own material against the printed standard, every week
+A part's rating comes from its items, never typed in: anything missing is holding them back.
 
-Each stage opens on its movers: the 1 to 3 changes that get 90% of that stage's result, each
-audited against the member's own data. A stage can also carry a coach's note.
+Each stage opens on its movers: the problem, why it is a problem and how to fix it, 1 to 3 of them,
+each audited against the member's own data. Each part lists every reason it is good and every
+reason it is bad. One mover of the stuck stage carries the split test, and saving starts it.
 
-One mover of the stuck stage carries the split test, and saving starts it: the change that matters
-most is the change that gets tested. While a test runs, it stays on its stage until shipped or stopped.
-
-    python3 code/diagnosis.py facts            every stage, measured items filled in, calls still to grade
+    python3 code/diagnosis.py facts            every check, measured ones filled in, calls and threads still to grade
     python3 code/diagnosis.py media            download the profile photo and portfolio images to look at
-    python3 code/diagnosis.py save --file -    validate the movers, notes, judged items and call grades
+    python3 code/diagnosis.py save --file -    validate everything judged, the reviews and the movers
     python3 code/diagnosis.py show             what was saved this week
 """
 import argparse
 import datetime
-import hashlib
 import json
 import os
 import pathlib
@@ -38,89 +34,25 @@ import analytics  # noqa: E402
 import application_check as letters  # noqa: E402
 import leak  # noqa: E402
 import pipeline  # noqa: E402
+import reviews  # noqa: E402
 import split_test  # noqa: E402
+import standard  # noqa: E402
+from reviews import (held_calls, parse, save_grades, saved_grades, saved_reviews, save_reviews,  # noqa: E402,F401
+                     threads, window_start, WINDOW_DAYS)
 
-STATUSES = ('ok', 'missing', 'weak', 'optional', 'unknown')
+STATUSES = standard.STATUSES
+AREAS = standard.AREAS
+TITLES = standard.TITLES
+CALL_ITEMS = standard.CALL_ITEMS
+THREAD_KEYS = standard.THREAD_KEYS
 LETTERS_READ = 12
-WINDOW_DAYS = 28
-GIGRADAR = 'GigRadar, 134k proposals'
-UPWORK = 'Upwork help center'
-COURSE = 'Course method'
-NOT_CHECKED = 'Not checked this week.'
-
-AREAS = ('replies', 'conversations', 'calls', 'closing')
-TITLES = {'replies': 'Proposals', 'conversations': 'Messaging', 'calls': 'Calls', 'closing': 'Offers'}
+NO_DATA = f'No data for this yet in the last {WINDOW_DAYS} days.'
+MEASURED = ('code', 'calls', 'threads')
+LIST_MAX = 12
 AREA_OF = {'weekly_volume': 'replies', 'job_fit': 'replies', 'speed_10min': 'replies', 'reply_rate': 'replies',
            'first_reply': 'conversations', 'follow_ups_on_time': 'conversations', 'reply_to_call': 'conversations',
            'invite_to_call': 'conversations', 'booked_to_held': 'conversations', 'held_to_proposal': 'calls',
            'proposal_on_time': 'calls', 'proposal_to_won': 'closing', 'offer_to_contract': 'closing'}
-
-# (section key, name, [(item key, name, what good looks like, source, where the answer comes from)])
-SECTIONS = {
-    'replies': [
-        ('volume', 'Proposals sent', [
-            ('goal', 'Your daily goal', 'Your own goal, every working day.', 'Your goal', 'code'),
-            ('missed', 'Days with none', 'No working day without proposals.', 'Your goal', 'code')]),
-        ('speed', 'Speed to lead', [
-            ('fast', 'Sent within 10 minutes', 'Sent in 3 to 4 minutes: 11.9% replies. At 30 to 45 minutes: 5.3%.', GIGRADAR, 'code')]),
-        ('jobs', 'Which jobs you bid on', [
-            ('crowd', 'Crowded jobs', 'Quieter jobs against crowded ones, in your own replies.', 'Your data', 'code'),
-            ('mix', 'One kind of job', 'One offer, so your proof fits every proposal.', 'Your data', 'code'),
-            ('budget', 'Your bid against their budget', 'Inside the budget the client posted.', 'Your data', 'code'),
-            ('clients', 'Clients who hire', 'Payment verified, and has hired or spent before.', UPWORK, 'code')]),
-        ('proposal', 'Your proposal', [
-            ('opener', 'First two lines', 'About their job, no "Hi, I\'m". It is all the client sees in the list.', COURSE, 'code'),
-            ('personal', 'Personal to them', 'Their job in the first lines.', COURSE, 'code'),
-            ('result', 'A result with a number', 'What changed for a client like them, in a number.', COURSE, 'code'),
-            ('offer', 'Offer and guarantee', '"My goal is to get you X in Y, or Z", in one line.', COURSE, 'code'),
-            ('question', 'Ends with a question', 'A question about their job: 479% more replies than a pitch.', GIGRADAR, 'code'),
-            ('proof', 'Social proof', 'A named client or a case like theirs.', COURSE, 'claude')]),
-        ('proposal_video', 'Your proposal video', [
-            ('sent', 'A Loom with every proposal', 'One short video per job, about their job.', COURSE, 'code'),
-            ('opens', 'First 10 seconds about them', 'Their problem first, from the transcript.', COURSE, 'claude'),
-            ('screen', 'Their site on screen', 'Their own site or account, seen in the screenshots.', COURSE, 'claude'),
-            ('energy', 'Smiling and eye contact', 'Warm and awake in the screenshots.', COURSE, 'claude')]),
-        ('profile', 'Your profile', [
-            ('seen', 'What clients see before opening', 'Clients open most proposals on quieter jobs.', UPWORK, 'code'),
-            ('photo', 'Photo', 'A clear, friendly face: looked at, not assumed.', UPWORK, 'claude'),
-            ('bio_video', 'Bio video', 'Required: a short video on the profile.', COURSE, 'claude'),
-            ('title', 'Title', 'Names the result for the client you want, not job labels.', 'Top-earner profiles', 'claude'),
-            ('bio', 'Bio', 'Their result first, then proof, then the offer.', 'Top-earner bio formula', 'claude'),
-            ('portfolio', 'Portfolio', 'Pieces that match your jobs, with images or video.', 'Top-earner profiles', 'claude')]),
-    ],
-    'conversations': [
-        ('answer', 'How fast you answer', [
-            ('median', 'Typical first answer', 'Within 5 minutes, in working hours.', 'Course target', 'code')]),
-        ('replies', 'Your replies', [
-            ('grade', 'Easy to read', 'Grade 7 reading level or under.', 'Flesch-Kincaid grade', 'code'),
-            ('asks_call', 'Asks for a call', 'Every thread asks for a short call: a time, or a link to book one.', COURSE, 'code'),
-            ('wrote_back', 'Clients who answered', 'Most clients write back or book the call.', 'Your data', 'code')]),
-        ('follow_ups', 'Follow-ups and show-ups', [
-            ('on_time', 'Follow-ups on day 3 and 7', 'Day 3 and day 7 of silence, then stop.', COURSE, 'code'),
-            ('held', 'Booked calls that happened', 'Nine in ten booked calls happen.', 'Course target', 'code')]),
-    ],
-    'calls': [
-        ('on_call', 'On the call', [
-            ('rapport', 'Connection', 'Small talk, their goal, a warm moment before your pitch.', COURSE, 'calls'),
-            ('qualify', 'Budget and timeline asked', 'Both asked before your price.', COURSE, 'calls'),
-            ('clear', 'Crystal clear what you deliver', 'By the end they can say back what they get.', COURSE, 'calls'),
-            ('price', 'Price said', 'A number or a range, out loud.', COURSE, 'calls'),
-            ('objections', 'Objections handled', 'Every worry answered before you hang up.', COURSE, 'calls'),
-            ('next', 'Next call booked, with homework', 'In the calendar, and what each of you brings to it.', COURSE, 'calls')]),
-        ('talk', 'Talk time and length', [
-            ('talk_time', 'Who did the talking', 'The client talks at least half the time.', 'Gong Labs, 25,000+ sales calls', 'code'),
-            ('length', 'Call length', '30 minutes or more.', COURSE, 'code')]),
-        ('after', 'After the call', [
-            ('fast', 'Offer within 30 minutes', 'A decision-ready offer within 30 minutes of the call.', 'Course target', 'code')]),
-    ],
-    'closing': [
-        ('offers', 'Your offers', [
-            ('closed', 'Offers that closed', 'At least one in five offers closes.', 'Course target', 'code'),
-            ('questions', 'Clear on its own', 'No "what is included?" questions once it lands.', 'Your threads', 'code'),
-            ('followed', 'Followed up', 'A message on day 3 and day 7 while they decide.', COURSE, 'code')]),
-    ],
-}
-CALL_ITEMS = tuple(key for _, _, items in SECTIONS['calls'] for key, *_, how in items if how == 'calls')
 
 
 def item(key, status, note):
@@ -131,34 +63,77 @@ def share_status(k, n, good=0.8, fair=0.5):
     return 'unknown' if not n else 'ok' if k / n >= good else 'weak' if k / n >= fair else 'missing'
 
 
-def window_start(now):
-    return now - datetime.timedelta(days=WINDOW_DAYS)
+def counted(key, k, n, note, good=0.8, fair=0.5, empty='None yet.'):
+    return item(key, share_status(k, n, good, fair), note) if n else item(key, 'unknown', empty)
 
 
-def parse(value):
-    try:
-        stamp = datetime.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-    except ValueError:
+# ---------------------------------------------------------------- reading level
+
+def syllables(word):
+    word = word.lower()
+    groups = re.findall(r'[aeiouy]+', word)
+    count = len(groups) - (1 if word.endswith('e') and len(groups) > 1 else 0)
+    return max(1, count)
+
+
+def reading_grade(text):
+    """Flesch-Kincaid grade level: the school year a reader needs."""
+    words = re.findall(r"[A-Za-z']+", text)
+    sentences = max(1, len(re.findall(r'[.!?]+(?:\s|$)', text)))
+    if not words:
         return None
-    return stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+    return 0.39 * len(words) / sentences + 11.8 * sum(map(syllables, words)) / len(words) - 15.59
 
 
-# ---------------------------------------------------------------- proposals
+def grade_item(key, text, label, missing):
+    grade = reading_grade(text) if text else None
+    if grade is None:
+        return item(key, 'unknown', missing)
+    grade = max(1, grade)
+    return item(key, 'ok' if grade <= 7 else 'weak' if grade <= 9 else 'missing', f'Reading grade {grade:.0f} ({label}).')
 
-def measured_replies(jobs, now):
-    f = leak.facts(jobs, now=now)
+
+# ---------------------------------------------------------------- stage 1: proposals
+
+def profile():
+    """The member's saved profile, normalized, or None when /profile has not saved it."""
+    import profile_checks
+    data = pipeline.data_dir()
+    try:
+        raw = json.loads((data / 'profile.json').read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        return None
+    try:
+        highlights = json.loads((data / 'highlights.json').read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError):
+        highlights = None
+    return profile_checks.normalize(raw, highlights)
+
+
+def bio_video_path():
+    return pipeline.data_dir() / 'profile-video.md'
+
+
+def bio_video_seconds():
+    try:
+        found = re.search(r'^Duration:\s*([\d.]+)', bio_video_path().read_text(encoding='utf-8'), re.M)
+    except OSError:
+        return None
+    return float(found.group(1)) if found else None
+
+
+def measured_habits(jobs, now, f):
     s, o = f['sent'], f['opened']
     finished = o['finished']
-    out = {key: {} for key, _, _ in SECTIONS['replies']}
-    out['volume']['goal'] = item('goal', 'ok' if s['sent'] >= 0.9 * s['goal'] else 'missing',
-                                 f"{s['sent']} sent against a goal of {s['goal']}, last {s['working_days']} working days.")
-    out['volume']['missed'] = item('missed', 'ok' if not s['days_with_none'] else 'missing',
-                                   f"{s['days_with_none']} of {s['working_days']} working days had none.")
+    out = {'goal': item('goal', 'ok' if s['sent'] >= 0.9 * s['goal'] else 'missing',
+                        f"{s['sent']} sent against a goal of {s['goal']}, last {s['working_days']} working days."),
+           'missed': item('missed', 'ok' if not s['days_with_none'] else 'missing',
+                          f"{s['days_with_none']} of {s['working_days']} working days had none.")}
     fast = next((r for r in f['speed'] if r['band'] == '<10m'), {'sent': 0, 'replied': 0})
     known = sum(r['sent'] for r in f['speed'] if r['band'] != 'unknown')
-    out['speed']['fast'] = (item('fast', 'ok' if fast['sent'] >= 0.8 * known else 'missing',
-                                 f"{fast['sent']} of {known} within 10 minutes; {fast['replied']} of your {o['replied']} replies came from those.")
-                            if known else item('fast', 'unknown', 'No posting times saved yet.'))
+    out['fast'] = (item('fast', 'ok' if fast['sent'] >= 0.8 * known else 'missing',
+                        f"{fast['sent']} of {known} within 10 minutes; {fast['replied']} of your {o['replied']} replies came from those.")
+                   if known else item('fast', 'unknown', 'No posting times saved yet.'))
     crowd = {r['band']: r for r in f['crowd']}
     busy = [crowd[b] for b in ('15-50', '50+') if b in crowd]
     calm = [crowd[b] for b in ('<5', '5-15') if b in crowd]
@@ -166,50 +141,75 @@ def measured_replies(jobs, now):
     calm_n, calm_r = sum(r['sent'] for r in calm), sum(r['replied'] for r in calm)
     if busy_n + calm_n:
         bad = busy_n >= 10 and busy_n >= 0.25 * finished and (busy_r / busy_n if busy_n else 0) < (calm_r / calm_n if calm_n else 0) / 2
-        out['jobs']['crowd'] = item('crowd', 'missing' if bad else 'ok',
-                                    f"{busy_n} of {finished} went to jobs with 15+ proposals: {busy_r} replies. Quieter jobs: {calm_r} of {calm_n}." if busy_n
-                                    else f"None of {finished} went to jobs with 15+ proposals.")
+        out['crowd'] = item('crowd', 'missing' if bad else 'ok',
+                            f"{busy_n} of {finished} went to jobs with 15+ proposals: {busy_r} replies. Quieter jobs: {calm_r} of {calm_n}." if busy_n
+                            else f"None of {finished} went to jobs with 15+ proposals.")
     else:
-        out['jobs']['crowd'] = item('crowd', 'unknown', 'How crowded each job was is not saved yet.')
+        out['crowd'] = item('crowd', 'unknown', 'How crowded each job was is not saved yet.')
     top = f['mix']['tracks'][0] if f['mix']['tracks'] else None
-    out['jobs']['mix'] = (item('mix', 'ok' if f['mix']['top_share'] >= 70 else 'weak', f"{f['mix']['top_share']}% came from one search: {top['track']}.")
-                          if top else item('mix', 'unknown', 'No searches saved yet.'))
-    out['jobs'].update(measured_clients(jobs, now))
-    if finished and o['open_unknown'] < 0.5 * (finished - o['replied']):
-        seen = finished - o['never_opened'] - o['open_unknown']
-        calm_seen = sum(r.get('opened', 0) for r in calm)
-        good = (calm_n and calm_seen >= 0.7 * calm_n) or seen >= 0.5 * (finished - o['open_unknown'])
-        note = f"{seen} of {finished} opened." + (f" Quieter jobs: {calm_seen} of {calm_n}." if calm_n and busy_n else '')
-        out['profile']['seen'] = item('seen', 'ok' if good else 'missing', note)
-    else:
-        out['profile']['seen'] = item('seen', 'unknown', 'Whether clients opened your proposals is not saved yet.')
-    out['proposal'].update(measured_letters(jobs))
+    out['mix'] = (item('mix', 'ok' if f['mix']['top_share'] >= 70 else 'weak', f"{f['mix']['top_share']}% came from one search: {top['track']}.")
+                  if top else item('mix', 'unknown', 'No searches saved yet.'))
+    out.update(measured_clients(jobs, now))
+    return out
+
+
+def measured_seen(f):
+    o = f['opened']
+    finished = o['finished']
+    if not (finished and o['open_unknown'] < 0.5 * (finished - o['replied'])):
+        return item('seen', 'unknown', 'Whether clients opened your proposals is not saved yet.')
+    crowd = {r['band']: r for r in f['crowd']}
+    calm = [crowd[b] for b in ('<5', '5-15') if b in crowd]
+    calm_n, calm_seen = sum(r['sent'] for r in calm), sum(r.get('opened', 0) for r in calm)
+    seen = finished - o['never_opened'] - o['open_unknown']
+    good = (calm_n and calm_seen >= 0.7 * calm_n) or seen >= 0.5 * (finished - o['open_unknown'])
+    note = f"{seen} of {finished} opened." + (f" Quieter jobs: {calm_seen} of {calm_n}." if calm_n and calm_n < finished else '')
+    return item('seen', 'ok' if good else 'missing', note)
+
+
+def measured_bio_video(found):
+    if found is None:
+        gap = 'Your profile is not saved yet. /profile saves it.'
+        return {'exists': item('exists', 'unknown', gap), 'length': item('length', 'unknown', gap)}
+    if not found.get('video'):
+        return {'exists': item('exists', 'missing', 'No video on your profile.'),
+                'length': item('length', 'missing', 'No bio video to measure.')}
+    seconds = bio_video_seconds()
+    length = (item('length', 'unknown', 'Not transcribed yet: python3 code/loom.py bio <video link>.') if seconds is None
+              else item('length', 'ok' if 45 <= seconds <= 100 else 'weak' if seconds <= 150 else 'missing',
+                        f'Your bio video runs {round(seconds)} seconds.'))
+    return {'exists': item('exists', 'ok', 'Your profile has a video.'), 'length': length}
+
+
+def measured_replies(jobs, now):
+    f = leak.facts(jobs, now=now)
+    found = profile()
+    out = {'proposal': measured_letters(jobs), 'habits': measured_habits(jobs, now, f),
+           'bio': {'seen': measured_seen(f), 'readable': grade_item('readable', (found or {}).get('overview'), 'your bio', 'No bio saved yet. /profile saves it.')},
+           'bio_video': measured_bio_video(found)}
     sent = sent_letters(jobs)
     if sent:
         with_video = sum(bool(letters.has_video(text)) for _, text in sent)
-        out['proposal_video']['sent'] = item('sent', share_status(with_video, len(sent)), f"{with_video} of your last {len(sent)} proposals had a video.")
-        if not with_video:
-            # No proposal video to watch: the count says it all, and nothing else is judged.
-            out['proposal_video'].update({k: item(k, 'unknown', NOT_CHECKED) for k in ('opens', 'screen', 'energy')})
+        out['proposal']['video'] = item('video', share_status(with_video, len(sent)), f"{with_video} of your last {len(sent)} proposals had a video.")
     return out
 
 
 def measured_clients(jobs, now):
     rows = leak.finished_group(jobs, now)
-    facts = lambda job: job.get('application_facts') or {}
+    facts_of = lambda job: job.get('application_facts') or {}
     out = {}
-    known = [(job, ok) for job, ok in rows if facts(job).get('bid_band') in ('below', 'within', 'above')]
+    known = [(job, ok) for job, ok in rows if facts_of(job).get('bid_band') in ('below', 'within', 'above')]
     if len(known) >= 10:
-        inside = [(job, ok) for job, ok in known if facts(job)['bid_band'] == 'within']
-        over = [(job, ok) for job, ok in known if facts(job)['bid_band'] == 'above']
+        inside = [(job, ok) for job, ok in known if facts_of(job)['bid_band'] == 'within']
+        over = [(job, ok) for job, ok in known if facts_of(job)['bid_band'] == 'above']
         note = f"{len(inside)} of {len(known)} bids inside their budget: {sum(ok for _, ok in inside)} replies."
         if over:
             note += f" Over budget: {sum(ok for _, ok in over)} of {len(over)}."
         out['budget'] = item('budget', 'ok' if len(inside) >= 0.7 * len(known) else 'weak', note)
     else:
         out['budget'] = item('budget', 'unknown', 'Your bids and their budgets are not saved yet.')
-    hires = lambda job: facts(job).get('payment_verified') is True and facts(job).get('client_spent_band') not in ('0', 'unknown', None)
-    known = [(job, ok) for job, ok in rows if facts(job).get('payment_verified') in (True, False)]
+    hires = lambda job: facts_of(job).get('payment_verified') is True and facts_of(job).get('client_spent_band') not in ('0', 'unknown', None)
+    known = [(job, ok) for job, ok in rows if facts_of(job).get('payment_verified') in (True, False)]
     if len(known) >= 10:
         good = [(job, ok) for job, ok in known if hires(job)]
         rest = [(job, ok) for job, ok in known if not hires(job)]
@@ -260,39 +260,7 @@ def measured_letters(jobs):
     }
 
 
-# ---------------------------------------------------------------- messaging
-
-TIME = re.compile(r'\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|\b\d{1,2}:\d{2}\b', re.I)
-CALL_WORDS = re.compile(r'\b(call|chat|meet|meeting|zoom|book|calendar)\b', re.I)
-
-
-def syllables(word):
-    word = word.lower()
-    groups = re.findall(r'[aeiouy]+', word)
-    count = len(groups) - (1 if word.endswith('e') and len(groups) > 1 else 0)
-    return max(1, count)
-
-
-def reading_grade(text):
-    """Flesch-Kincaid grade level: the school year a reader needs."""
-    words = re.findall(r"[A-Za-z']+", text)
-    sentences = max(1, len(re.findall(r'[.!?]+(?:\s|$)', text)))
-    if not words:
-        return None
-    return 0.39 * len(words) / sentences + 11.8 * sum(map(syllables, words)) / len(words) - 15.59
-
-
-def threads(jobs):
-    for job in jobs:
-        try:
-            thread = json.loads((pipeline.jobs_dir() / str(job['id']) / 'thread.json').read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            continue
-        messages = sorted((m for m in thread.get('messages') or [] if isinstance(m, dict) and parse(m.get('at'))),
-                          key=lambda m: parse(m['at']))
-        if messages:
-            yield job, messages
-
+# ---------------------------------------------------------------- stage 2: messages
 
 def booked(job):
     return bool(job.get('call_booked_at') or job.get('call_held_at') or job.get('status') in ('call', 'offer', 'won'))
@@ -302,55 +270,51 @@ def plain_minutes(minutes):
     return f'{minutes:g} minutes' if minutes < 90 else f'about {round(minutes / 60):g} hours'
 
 
+def measured_thread_checks(jobs, now):
+    reviewed, todo = saved_reviews(jobs, now)
+    out = {}
+    for key in THREAD_KEYS:
+        ok, n, miss = reviews.tally(reviewed, key)
+        if n:
+            out[key] = item(key, share_status(ok, n), f'{ok} of {n} conversations.' + (f' On one: "{miss}"' if miss and ok < n else ''))
+        else:
+            out[key] = item(key, 'unknown', f"{len(todo)} conversations still to review." if todo else 'No conversations in the last 28 days.')
+    return out
+
+
 def measured_messaging(jobs, snapshot, now):
     kpis = snapshot.get('kpis', {})
-    out = {'answer': {}, 'replies': {}, 'follow_ups': {}}
+    out = {'speed': {}, 'sent': measured_thread_checks(jobs, now), 'follow_ups': {}}
     minutes = (kpis.get('first_reply') or {}).get('value')
-    out['answer']['median'] = item('median', 'unknown' if not analytics.number(minutes) else 'ok' if minutes <= 5 else 'weak' if minutes <= 15 else 'missing',
-                                   f"Typically {plain_minutes(minutes)}." if analytics.number(minutes) else 'No answer times saved yet.')
-    start = window_start(now)
-    mine, asked, answered, replied_threads = [], 0, 0, 0
-    for job, messages in threads(jobs):
-        if not any(m.get('from') == 'client' and parse(m['at']) >= start for m in messages):
-            continue
+    out['speed']['median'] = item('median', 'unknown' if not analytics.number(minutes) else 'ok' if minutes <= 5 else 'weak' if minutes <= 15 else 'missing',
+                                  f"Typically {plain_minutes(minutes)}." if analytics.number(minutes) else 'No answer times saved yet.')
+    mine, answered, live = [], 0, 0
+    for job, messages in reviews.live_threads(jobs, now):
         own = [m for m in messages if m.get('from') == 'me']
-        if not own:
-            continue
-        replied_threads += 1
+        live += 1
         mine += [m.get('text', '') for m in own]
-        # A call ask names the call, or offers two times to pick from.
-        if any(CALL_WORDS.search(m.get('text', '')) and ('?' in m.get('text', '') or TIME.search(m.get('text', '')))
-               or len(TIME.findall(m.get('text', ''))) >= 2 for m in own):
-            asked += 1
         first = parse(own[0]['at'])
         # A client who wrote back, or booked the call, answered well; one who went quiet did not.
         if any(m.get('from') == 'client' and parse(m['at']) > first for m in messages) or booked(job):
             answered += 1
     # Graded as one text, so a two-word "Sounds good" cannot drag the grade below zero.
     said = [t.strip() for t in mine if t.strip()]
-    grade = reading_grade(' '.join(t if t[-1] in '.!?' else t + '.' for t in said)) if said else None
-    if grade is not None:
-        grade = max(1, grade)
-        out['replies']['grade'] = item('grade', 'ok' if grade <= 7 else 'weak' if grade <= 9 else 'missing',
-                                       f"Your messages read at grade {grade:.0f}, across {len(said)} messages.")
-    else:
-        out['replies']['grade'] = item('grade', 'unknown', 'No messages of yours saved yet.')
-    out['replies']['asks_call'] = (item('asks_call', share_status(asked, replied_threads), f"{asked} of {replied_threads} threads asked for a call.")
-                                   if replied_threads else item('asks_call', 'unknown', 'No threads saved yet.'))
-    out['replies']['wrote_back'] = (item('wrote_back', share_status(answered, replied_threads, 0.6, 0.3), f"{answered} of {replied_threads} clients wrote back or booked a call after your reply.")
-                                    if replied_threads else item('wrote_back', 'unknown', 'No threads saved yet.'))
-    k, n = (kpis.get('follow_ups_on_time') or {}).get('k'), (kpis.get('follow_ups_on_time') or {}).get('n')
-    out['follow_ups']['on_time'] = item('on_time', share_status(k, n, 0.9), f"{k} of {n} follow-ups went out on their day." if n else 'None were due yet.')
-    k, n = (kpis.get('booked_to_held') or {}).get('k'), (kpis.get('booked_to_held') or {}).get('n')
-    out['follow_ups']['held'] = item('held', share_status(k, n, 0.9, 0.7), f"{k} of {n} booked calls happened." if n else 'No booked calls came due yet.')
+    text = ' '.join(t if t[-1] in '.!?' else t + '.' for t in said)
+    out['sent']['grade'] = grade_item('grade', text, f'across {len(said)} messages', 'No messages of yours saved yet.')
+    out['sent']['wrote_back'] = counted('wrote_back', answered, live, f"{answered} of {live} clients wrote back or booked a call after your reply.",
+                                        0.6, 0.3, 'No conversations saved yet.')
+    row = kpis.get('follow_ups_on_time') or {}
+    out['follow_ups']['on_time'] = counted('on_time', row.get('k'), row.get('n'), f"{row.get('k')} of {row.get('n')} follow-ups went out on their day.",
+                                           0.9, 0.5, 'None were due yet.')
+    row = kpis.get('booked_to_held') or {}
+    out['follow_ups']['held'] = counted('held', row.get('k'), row.get('n'), f"{row.get('k')} of {row.get('n')} booked calls happened.",
+                                        0.9, 0.7, 'No booked calls came due yet.')
     return out
 
 
-# ---------------------------------------------------------------- calls
+# ---------------------------------------------------------------- stage 3: sales calls
 
 STAMP = re.compile(r'^\s*([^:\[]{1,80}?):\s*\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]')
-
-
 WORDS_PER_SECOND = 2.0   # 120 words a minute, a slow talker: a turn never runs longer than its words need
 PAUSE_S = 5
 
@@ -379,63 +343,29 @@ def talk_time(text):
     return {'member_share': spoke['member'] / total if total else None, 'length_s': end}
 
 
-def held_calls(jobs, now):
-    start = window_start(now)
-    for job in jobs:
-        held = parse(job.get('call_held_at'))
-        path = pipeline.jobs_dir() / str(job['id']) / 'call.md'
-        if held and held >= start and path.is_file():
-            yield job, path
-
-
-def grade_path(job):
-    return pipeline.jobs_dir() / str(job['id']) / 'call-grade.json'
-
-
-def transcript_sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-
-
-def saved_grades(jobs, now):
-    """Every held call in the window with its saved grade, and the ones still to grade."""
-    graded, todo = [], []
-    for job, path in held_calls(jobs, now):
-        try:
-            grade = json.loads(grade_path(job).read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            grade = None
-        if grade and grade.get('transcript_sha') == transcript_sha(path):
-            graded.append(dict(grade, job_id=str(job['id']), title=job.get('title', ''), date=str(job.get('call_held_at'))[:10]))
-        else:
-            todo.append({'job_id': str(job['id']), 'title': job.get('title', ''), 'transcript': str(path)})
-    return graded, todo
-
-
 def call_gap(jobs, now):
     """Why the calls cannot be read yet, in one line, or None when every held call has a transcript."""
-    start = window_start(now)
-    held = [job for job in jobs if (parse(job.get('call_held_at')) or start - datetime.timedelta(days=1)) >= start]
+    held = reviews.held_in_window(jobs, now)
     bare = [job for job in held if not (pipeline.jobs_dir() / str(job['id']) / 'call.md').is_file()]
     if not held:
         return f'No calls held in the last {WINDOW_DAYS} days.'
     if len(bare) == len(held):
-        return f"No transcript saved for your {len(held)} call{'s' if len(held) != 1 else ''} yet. Fireflies saves them."
+        return f"No transcript saved for your {len(held)} call{'s' if len(held) != 1 else ''} yet. Fireflies, Fathom or Otter saves them."
     return None
 
 
 def measured_calls(jobs, snapshot, now):
-    out = {'on_call': {}, 'talk': {}, 'after': {}}
+    out = {'recordings': {}, 'on_call': {}, 'talk': {}, 'after': {}}
+    held = reviews.held_in_window(jobs, now)
+    with_text = sum((pipeline.jobs_dir() / str(job['id']) / 'call.md').is_file() for job in held)
+    out['recordings']['transcripts'] = counted('transcripts', with_text, len(held), f'{with_text} of {len(held)} held calls have a transcript.',
+                                               1.0, 0.5, f'No calls held in the last {WINDOW_DAYS} days.')
     graded, todo = saved_grades(jobs, now)
     gap = call_gap(jobs, now) or (f"{len(todo)} call{'s' if len(todo) != 1 else ''} still to grade." if todo and not graded else None)
-    if gap:
-        out['on_call'] = {key: item(key, 'unknown', gap) for key in CALL_ITEMS}
-        out['talk'] = {key: item(key, 'unknown', call_gap(jobs, now) or gap) for key in ('talk_time', 'length')}
-    if graded:
-        n = len(graded)
-        for key in CALL_ITEMS:
-            ok = sum(g['checks'][key]['status'] == 'ok' for g in graded)
-            miss = next((g['checks'][key].get('quote') for g in graded if g['checks'][key]['status'] != 'ok' and g['checks'][key].get('quote')), '')
-            out['on_call'][key] = item(key, share_status(ok, n), f"{ok} of {n} calls." + (f' On one: "{miss}"' if miss and ok < n else ''))
+    for key in CALL_ITEMS:
+        ok, n, miss = reviews.tally(graded, key)
+        out['on_call'][key] = (item(key, share_status(ok, n), f"{ok} of {n} calls." + (f' On one: "{miss}"' if miss and ok < n else ''))
+                               if n else item(key, 'unknown', gap or 'Did not apply to any graded call.'))
     stats = [s for s in (talk_time(path.read_text(encoding='utf-8')) for _, path in held_calls(jobs, now)) if s and s['member_share'] is not None]
     if stats:
         share = round(100 * sum(s['member_share'] for s in stats) / len(stats))
@@ -444,19 +374,22 @@ def measured_calls(jobs, snapshot, now):
                                         f"You talked {share}% of the time, across {len(stats)} calls.")
         out['talk']['length'] = item('length', 'ok' if minutes >= 30 else 'weak' if minutes >= 20 else 'missing',
                                      f"Your calls run {minutes} minutes on average.")
+    else:
+        gap = call_gap(jobs, now) or 'No timestamped transcript to measure yet.'
+        out['talk'] = {key: item(key, 'unknown', gap) for key in ('talk_time', 'length')}
     row = (snapshot.get('kpis') or {}).get('proposal_on_time') or {}
-    k, n = row.get('k'), row.get('n')
-    out['after']['fast'] = item('fast', share_status(k, n, 0.9), f"{k} of {n} calls got their offer within 30 minutes." if n else 'No calls needed an offer yet.')
+    out['after']['fast'] = counted('fast', row.get('k'), row.get('n'), f"{row.get('k')} of {row.get('n')} calls got their offer within 30 minutes.",
+                                   0.9, 0.5, 'No calls needed an offer yet.')
     return out
 
 
-# ---------------------------------------------------------------- offers
+# ---------------------------------------------------------------- stage 4: closing
 
 def measured_offers(jobs, snapshot, now):
     five = {s['key']: s['count'] for s in (snapshot.get('funnel_five') or {}).get('steps', [])}
     offer, deal = five.get('offer', 0), five.get('deal', 0)
-    out = {'offers': {'closed': item('closed', 'unknown' if not offer else 'ok' if deal / offer >= 0.2 else 'missing',
-                                     f"{deal} of {offer} offers closed." if offer else 'No offers decided yet.')}}
+    closed = item('closed', 'unknown' if not offer else 'ok' if deal / offer >= 0.2 else 'missing',
+                  f"{deal} of {offer} offers closed." if offer else 'No offers decided yet.')
     unclear, followed, with_thread, open_ones = 0, 0, 0, 0
     for job, messages in threads(jobs):
         sent = parse(job.get('proposal_sent_at'))
@@ -468,21 +401,48 @@ def measured_offers(jobs, snapshot, now):
         if not job.get('won_at') and now - sent > datetime.timedelta(days=3):
             open_ones += 1
             followed += any(m.get('from') == 'me' and parse(m['at']) > sent + datetime.timedelta(days=1) for m in after)
-    if with_thread:
-        out['offers']['questions'] = item('questions', share_status(with_thread - unclear, with_thread),
-                                          f"{unclear} of {with_thread} offers got questions back about what it includes or costs.")
-    if open_ones:
-        out['offers']['followed'] = item('followed', share_status(followed, open_ones), f"{followed} of {open_ones} open offers got a follow-up.")
-    return out
+    clear = counted('clear', with_thread - unclear, with_thread,
+                    f"{unclear} of {with_thread} offers got questions back about what it includes or costs.", empty='No offers sent yet.')
+    follow = counted('followed', followed, open_ones, f"{followed} of {open_ones} open offers got a follow-up.",
+                     empty='No open offer older than 3 days.')
+    return {'offer': {'clear': clear}, 'decision': {'followed': follow, 'closed': closed}}
 
 
-# ---------------------------------------------------------------- facts, save, show
+# ---------------------------------------------------------------- facts
 
 def latest_snapshot():
     snapshot = analytics.last()
     if not isinstance(snapshot, dict) or not snapshot.get('verdict'):
         pipeline.abort('no weekly review is saved yet. Run /analytics first.')
     return snapshot
+
+
+def measure_all(jobs, snapshot, now):
+    return {'replies': measured_replies(jobs, now), 'conversations': measured_messaging(jobs, snapshot, now),
+            'calls': measured_calls(jobs, snapshot, now), 'closing': measured_offers(jobs, snapshot, now)}
+
+
+def spec_item(c, found=None):
+    status, note = (found['status'], found['note']) if found else (None, None)
+    return dict(key=c['key'], name=c['name'], standard=c['good'], why=c['why'], fix=c['fix'], source=c['source'], how=c['how'],
+                status=status, note=note)
+
+
+def filled(measured):
+    """The whole standard with measured items filled in; code items with nothing measured say so."""
+    areas = {}
+    for area in AREAS:
+        parts = []
+        for p in standard.STAGES[area]:
+            rows = []
+            for c in p['items']:
+                row = spec_item(c, measured.get(area, {}).get(p['key'], {}).get(c['key']))
+                if c['how'] in MEASURED and row['status'] is None:
+                    row.update(status='unknown', note=NO_DATA)
+                rows.append(row)
+            parts.append({'key': p['key'], 'name': p['name'], 'items': rows})
+        areas[area] = {'title': TITLES[area], 'parts': parts}
+    return areas
 
 
 def facts(now=None):
@@ -492,32 +452,22 @@ def facts(now=None):
     if not stuck:
         pipeline.abort('this week has no focus step yet.')
     jobs = pipeline.load()
-    measured = {'replies': measured_replies(jobs, now), 'conversations': measured_messaging(jobs, snapshot, now),
-                'calls': measured_calls(jobs, snapshot, now), 'closing': measured_offers(jobs, snapshot, now)}
-    areas = {}
-    for area in AREAS:
-        sections = []
-        for key, name, items in SECTIONS[area]:
-            rows = []
-            for item_key, item_name, standard, source, how in items:
-                found = measured[area].get(key, {}).get(item_key)
-                rows.append(dict(key=item_key, name=item_name, standard=standard, source=source, how=how,
-                                 status=found['status'] if found else None, note=found['note'] if found else None))
-            sections.append({'key': key, 'name': name, 'items': rows})
-        areas[area] = {'title': TITLES[area], 'sections': sections}
-    graded, todo = saved_grades(jobs, now)
+    _, calls_todo = saved_grades(jobs, now)
+    _, threads_todo = saved_reviews(jobs, now)
     live = split_test.running(split_test.load_tests())
     test = {k: live.get(k) for k in ('id', 'stage', 'a', 'b', 'started_at', 'mover')} if live else None
     calls_in_test = [u['job_id'] for u in live['units']] if live and live['stage'] == 'call' else []
-    return {'week': snapshot['week'], 'stuck': stuck, 'areas': areas, 'calls_to_grade': todo, 'calls_graded': len(graded),
-            'test': test, 'calls_in_test': calls_in_test}
+    return {'week': snapshot['week'], 'stuck': stuck, 'areas': filled(measure_all(jobs, snapshot, now)),
+            'calls_to_grade': calls_todo, 'threads_to_review': threads_todo, 'test': test, 'calls_in_test': calls_in_test,
+            'bio_video_transcript': str(bio_video_path()) if bio_video_path().is_file() else None}
 
+
+# ---------------------------------------------------------------- save
 
 def rating(items):
-    shown = [i for i in items if i['note'] != NOT_CHECKED]
-    if any(i['status'] == 'missing' for i in shown): return 'holding_back'
-    if any(i['status'] == 'weak' for i in shown): return 'weak'
-    if any(i['status'] == 'ok' for i in shown): return 'fine'
+    if any(i['status'] == 'missing' for i in items): return 'holding_back'
+    if any(i['status'] == 'weak' for i in items): return 'weak'
+    if any(i['status'] == 'ok' for i in items): return 'fine'
     return 'unknown'
 
 
@@ -531,28 +481,14 @@ def lines(value, name, low, high, size):
     return [' '.join(str(v).split())[:size] for v in value]
 
 
-def save_grades(given, jobs, now):
-    """Write each graded call beside its transcript, tied to the transcript it was graded from.
-    A call in a running call test also says which way it actually went, A or B."""
-    by_id = {str(job['id']): job for job in jobs}
-    held = {str(job['id']): path for job, path in held_calls(jobs, now)}
-    live = split_test.running(split_test.load_tests())
-    in_test = {u['job_id'] for u in live['units']} if live and live['stage'] == 'call' else set()
-    for call in given:
-        jid = str((call or {}).get('job_id'))
-        need(jid in held, f'calls: {jid} is not a call held in the last {WINDOW_DAYS} days with a saved transcript.')
-        checks = call.get('checks') or {}
-        need(set(checks) == set(CALL_ITEMS), f'calls.{jid}: grade every item: ' + ', '.join(CALL_ITEMS))
-        for key, value in checks.items():
-            need(isinstance(value, dict) and value.get('status') in ('ok', 'weak', 'missing'), f'calls.{jid}.{key}: status is ok, weak or missing.')
-        better = ' '.join(str(call.get('better') or '').split())
-        need(better, f'calls.{jid}: say in one line how this call could have gone better.')
-        record = {'graded_at': pipeline.now_iso(), 'transcript_sha': transcript_sha(held[jid]), 'better': better[:300],
-                  'checks': {k: {'status': v['status'], 'quote': ' '.join(str(v.get('quote') or '').split())[:200]} for k, v in checks.items()}}
-        if jid in in_test:
-            need(call.get('followed') in ('A', 'B'), f'calls.{jid}: this call is in the call test; from the transcript, did it go the A way or the B way?')
-            record['followed'] = call['followed']
-        grade_path(by_id[jid]).write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+def reasons(given, name):
+    """Every reason a part is good and every reason it is bad, written out, nothing left out."""
+    out = {}
+    for key in ('good', 'bad'):
+        value = given.get(key) or []
+        need(isinstance(value, list) and len(value) <= LIST_MAX, f'{name}.{key}: a list of up to {LIST_MAX} lines.')
+        out[key] = [' '.join(str(v).split())[:300] for v in value if str(v).strip()]
+    return out
 
 
 NUMBER = re.compile(r'\d+(?:[.,]\d+)?')
@@ -566,15 +502,15 @@ def audit_mover(i, m, clean, index, label='movers', area=None):
     A gap against a standard alone (how a profile looks) stays in the checks; it is not a mover."""
     name = f'{label}[{i}] "{clean["title"]}"'
     paths = m.get('evidence')
-    need(isinstance(paths, list) and paths, f'{name}: evidence, the items that prove it, as "area.section.item" from facts.')
+    need(isinstance(paths, list) and paths, f'{name}: evidence, the items that prove it, as "area.part.item" from facts.')
     need(not area or all(str(path).startswith(area + '.') for path in paths), f'{name}: evidence comes from this stage, {area}.')
     cited = []
     for path in paths:
         found = index.get(str(path))
-        need(found and found['note'] != NOT_CHECKED, f'{name}: {path} is not a checked item.')
+        need(found and found['status'] != 'unknown', f'{name}: {path} is not a checked item.')
         need(found['status'] in ('missing', 'weak'), f'{name}: {path} is {found["status"]}. A mover fixes something missing or weak.')
         cited.append(found)
-    data = [c for c in cited if c['how'] in ('code', 'calls')]
+    data = [c for c in cited if c['how'] in MEASURED]
     need(data, f'{name}: nothing measured backs it. A gap against a standard alone stays in the checks; it is not a mover.')
     sizes = [int(n) for c in data for n in CASES.findall(c['note'])]
     need(not sizes or max(sizes) >= MIN_CASES, f'{name}: {max(sizes or [0])} cases is too few to call it real. It needs {MIN_CASES} or more.')
@@ -585,18 +521,18 @@ def audit_mover(i, m, clean, index, label='movers', area=None):
 
 
 def stage_movers(area, given, built, index, stuck):
-    """The 1 to 3 changes that get 90% of this stage's result, each audited. Needed on the stuck stage,
-    and on calls once enough calls are graded to show a problem; any other stage may name its own."""
+    """The problem, why it is a problem and how to fix it: 1 to 3 per stage, each audited. Needed on the
+    stuck stage, and on calls or messages once enough reviews show a problem; any other stage may."""
     raw = given.get('movers') or []
     need(isinstance(raw, list) and len(raw) <= 3, f'{area}.movers: 1 to 3.')
-    graded = [i for s in built['sections'] for i in s['items'] if i['how'] == 'calls' and i['status'] in ('missing', 'weak')]
+    graded = [i for p in built['parts'] for i in p['items'] if i['how'] in ('calls', 'threads') and i['status'] in ('missing', 'weak')]
     sizes = [int(n) for i in graded for n in CASES.findall(i['note'])]
-    needed = area == stuck or (area == 'calls' and graded and max(sizes or [0]) >= MIN_CASES)
-    need(raw or not needed, f'{area}.movers: the 1 to 3 changes that get 90% of the result on {TITLES[area]}, each with its evidence.')
+    needed = area == stuck or (graded and max(sizes or [0]) >= MIN_CASES)
+    need(raw or not needed, f'{area}.movers: the problem, why it is a problem and how to fix it, for {TITLES[area]}, each with its evidence.')
     out = []
     for i, m in enumerate(raw):
         need(isinstance(m, dict) and all(str(m.get(k) or '').strip() for k in ('title', 'why', 'do')),
-             f'{area}.movers[{i}]: a title, why (the data behind it) and do (the change).')
+             f'{area}.movers[{i}]: a title (the problem), why (the data behind it) and do (how to fix it).')
         clean = {k: ' '.join(str(m[k]).split())[:400] for k in ('title', 'why', 'do')}
         if m.get('habit') is True:
             clean['habit'] = True
@@ -650,41 +586,46 @@ def mover_test(payload, areas, stuck, live):
     return {'area': area, 'mover': i, 'stage': test['stage'], 'a': test['a'], 'b': test['b'], 'checks': checks, 'days': days, 'title': mover['title']}
 
 
+def judged_item(area, part, base, mine):
+    """One check as saved: measured ones exactly as code counted them, judged ones as Claude read them."""
+    label = f"{area}.{part}.{base['key']}"
+    if base['how'] in MEASURED:
+        need(not mine.get(base['key']), f'{label}: measured by code; leave it out.')
+        status, note = (base['status'], base['note']) if base['status'] else ('unknown', NO_DATA)
+    else:
+        given = mine.get(base['key'])
+        need(isinstance(given, dict), f'{label}: judge every check on every stage, every week. '
+                                      'With nothing to judge, say so: status unknown and the reason.')
+        status, note = given.get('status'), ' '.join(str(given.get('note') or '').split())
+        need(status in STATUSES and note, f'{label}: status ({", ".join(STATUSES)}) and a note from their own material.')
+    return dict(key=base['key'], name=base['name'], status=status, note=note[:300], standard=base['standard'],
+                why=base['why'], fix=base['fix'], source=base['source'], how=base['how'])
+
+
 def validate(payload, expected):
-    need(isinstance(payload, dict) and isinstance(payload.get('areas', {}), dict), 'send {"areas": {...}, "calls": [...]}.')
+    need(isinstance(payload, dict) and isinstance(payload.get('areas', {}), dict), 'send {"areas": {...}, "calls": [...], "threads": [...]}.')
     need('movers' not in payload, 'movers live on each stage: areas.<stage>.movers.')
     stuck = expected['stuck']
     need(not expected.get('calls_to_grade'),
          'grade every call first, whatever the stuck stage: ' + ', '.join(c['job_id'] for c in expected.get('calls_to_grade') or []))
+    need(not expected.get('threads_to_review'),
+         'review every conversation first, whatever the stuck stage: ' + ', '.join(t['job_id'] for t in expected.get('threads_to_review') or []))
     areas = {}
     for area in AREAS:
         given = payload['areas'].get(area) or {}
-        sections = {s.get('key'): s for s in given.get('sections') or [] if isinstance(s, dict)}
-        coach = lines(given['coach'], f'{area}.coach', 1, 3, 300) if given.get('coach') else []
+        parts_given = {p.get('key'): p for p in given.get('parts') or [] if isinstance(p, dict)}
+        coach = lines(given['coach'], f'{area}.coach', 1, 5, 300) if given.get('coach') else []
         rows = []
-        for section in expected['areas'][area]['sections']:
-            mine = {i.get('key'): i for i in (sections.get(section['key']) or {}).get('items') or [] if isinstance(i, dict)}
-            items = []
-            for base in section['items']:
-                if base['how'] in ('code', 'calls'):
-                    status, note = (base['status'], base['note']) if base['status'] else ('unknown', NOT_CHECKED)
-                    need(not mine.get(base['key']), f"{area}.{section['key']}.{base['key']}: measured by code; leave it out.")
-                elif base['note'] == NOT_CHECKED:
-                    # Code found nothing to judge here (no proposal video sent), so it stays hidden.
-                    status, note = 'unknown', NOT_CHECKED
-                else:
-                    given_item = mine.get(base['key'])
-                    if given_item:
-                        status, note = given_item.get('status'), ' '.join(str(given_item.get('note') or '').split())
-                        need(status in STATUSES and note, f"{area}.{section['key']}.{base['key']}: status and a note from their own material.")
-                    else:
-                        need(area != stuck, f"{area}.{section['key']}.{base['key']}: the stuck stage is judged in full.")
-                        status, note = 'unknown', NOT_CHECKED
-                items.append(dict(key=base['key'], name=base['name'], status=status, note=note[:300],
-                                  standard=base['standard'], source=base['source'], how=base['how']))
-            rows.append({'key': section['key'], 'name': section['name'], 'rating': rating(items), 'items': items})
-        areas[area] = {'title': TITLES[area], 'coach': coach, 'sections': rows}
-    index = {f"{area}.{s['key']}.{i['key']}": dict(i, section=s['name']) for area in AREAS for s in areas[area]['sections'] for i in s['items']}
+        for part in expected['areas'][area]['parts']:
+            mine_part = parts_given.get(part['key']) or {}
+            mine = {i.get('key'): i for i in mine_part.get('items') or [] if isinstance(i, dict)}
+            items = [judged_item(area, part['key'], base, mine) for base in part['items']]
+            said = reasons(mine_part, f"{area}.{part['key']}")
+            need(said['good'] or said['bad'] or all(i['status'] == 'unknown' for i in items),
+                 f"{area}.{part['key']}: write out every reason it is good and every reason it is bad, from their own material.")
+            rows.append({'key': part['key'], 'name': part['name'], 'rating': rating(items), **said, 'items': items})
+        areas[area] = {'title': TITLES[area], 'coach': coach, 'parts': rows}
+    index = {f"{area}.{p['key']}.{i['key']}": dict(i, part=p['name']) for area in AREAS for p in areas[area]['parts'] for i in p['items']}
     for area in AREAS:
         areas[area]['movers'] = stage_movers(area, payload['areas'].get(area) or {}, areas[area], index, stuck)
     plan = mover_test(payload, areas, stuck, expected.get('test'))
@@ -696,20 +637,15 @@ def diagnosis_path():
 
 
 def load():
+    """The saved scorecard, or None. diagnosis_view.view() is what the dashboard reads."""
     try:
         value = json.loads(diagnosis_path().read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError):
         return None
-    if not (isinstance(value, dict) and isinstance(value.get('areas'), dict)):
-        return None
-    # Call by call, read fresh from the grades saved beside each call.
-    try:
-        graded, _ = saved_grades(pipeline.load(), datetime.datetime.now(datetime.timezone.utc))
-        value['areas'].get('calls', {})['calls'] = [{k: g[k] for k in ('job_id', 'title', 'date', 'better', 'checks')} for g in graded]
-    except (OSError, ValueError, KeyError):
-        pass
-    return value
+    return value if isinstance(value, dict) and isinstance(value.get('areas'), dict) else None
 
+
+# ---------------------------------------------------------------- commands
 
 def cmd_facts(args):
     print(json.dumps(facts(), indent=2))
@@ -717,17 +653,14 @@ def cmd_facts(args):
 
 def cmd_media(args):
     """Download the profile photo and portfolio images so they can be looked at, not assumed."""
-    import profile_checks
     data = pipeline.data_dir()
-    try:
-        profile = json.loads((data / 'profile.json').read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError):
+    found = profile()
+    if found is None:
         pipeline.abort('no saved profile. /profile saves it (get_profile action=get to data/profile.json).')
     try:
         highlights = json.loads((data / 'highlights.json').read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError):
         highlights = {}
-    found = profile_checks.normalize(profile, highlights)
     out = data / 'profile-media'
     out.mkdir(parents=True, exist_ok=True)
     urls = [('photo', found.get('photo'))]
@@ -747,7 +680,8 @@ def cmd_media(args):
             saved.append(str(path))
         except OSError as problem:
             print(f'{name}: could not download ({problem})', file=sys.stderr)
-    print(json.dumps({'saved': saved, 'bio_video': bool(found.get('video'))}, indent=2))
+    video = found.get('video')
+    print(json.dumps({'saved': saved, 'bio_video': video if isinstance(video, str) else bool(video)}, indent=2))
 
 
 def cmd_save(args):
@@ -757,11 +691,14 @@ def cmd_save(args):
     except json.JSONDecodeError as problem:
         pipeline.abort(f'not JSON: {problem}')
     now = datetime.datetime.now(datetime.timezone.utc)
-    if payload.get('calls'):
-        need(isinstance(payload['calls'], list), 'calls: one graded object per call.')
-        save_grades(payload['calls'], pipeline.load(), now)
+    for key, writer in (('calls', save_grades), ('threads', save_reviews)):
+        if payload.get(key):
+            need(isinstance(payload[key], list), f'{key}: one graded object each.')
+            writer(payload[key], pipeline.load(), now)
     result = validate(payload, facts(now))
     plan = result.pop('new_test')
+    jobs = pipeline.load()
+    result['reviews'] = {'conversation': saved_reviews(jobs, now)[0], 'call': saved_grades(jobs, now)[0]}
     if plan:
         test = split_test.start(plan['stage'], plan['a'], plan['b'], plan['checks'], plan['days'], plan['title'])
         result['areas'][plan['area']]['movers'][plan['mover']]['test'] = shown_test(test)
@@ -772,7 +709,7 @@ def cmd_save(args):
     temp.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     os.replace(temp, path)
     print(f"Saved: stuck at {TITLES[result['stuck']].lower()}, {len(result['areas'][result['stuck']]['movers'])} movers there, "
-          f"{len(payload.get('calls') or [])} calls graded now.")
+          f"{len(payload.get('calls') or [])} calls and {len(payload.get('threads') or [])} conversations graded now.")
 
 
 def cmd_show(args):
@@ -780,18 +717,18 @@ def cmd_show(args):
     if not value:
         print('No checks saved yet. /analytics saves them.')
         return
-    print(f"Stuck at {TITLES[value['stuck']]} ({value['week']})")
+    print(f"Stuck at {TITLES.get(value['stuck'], value['stuck'])} ({value['week']})")
     for area in AREAS:
+        stage = value['areas'].get(area) or {}
         print(f"\n{TITLES[area]}")
-        for m in value['areas'][area].get('movers') or []:
-            print(f"* {m['title']}: {m['why']} Do: {m['do']}")
+        for m in stage.get('movers') or []:
+            print(f"* Problem: {m['title']}. Why: {m['why']} Fix: {m['do']}")
             if m.get('test'):
                 print(f"  Split testing ({m['test']['stage']}): A {m['test']['a']} | B {m['test']['b']}")
-        for s in value['areas'][area]['sections']:
-            print(f"- {s['name']}: {s['rating']}")
-            for i in s['items']:
-                if i['note'] != NOT_CHECKED:
-                    print(f"    [{i['status']}] {i['name']}: {i['note']}")
+        for p in stage.get('parts') or []:
+            print(f"- {p['name']}: {p['rating']}")
+            for i in p['items']:
+                print(f"    [{i['status']}] {i['name']}: {i['note']}")
 
 
 def main(argv=None):

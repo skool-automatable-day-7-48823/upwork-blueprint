@@ -4,8 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useCockpit } from '@/lib/context';
 import FunnelScorecard from './FunnelScorecard';
 import SplitTestCard from './SplitTestCard';
-import HorizontalFunnel from './HorizontalFunnel';
-import CheckList from './CheckList';
+import Scorecard from './Scorecard';
 import AnalyticsConversations, { CallMoments } from './AnalyticsConversations';
 import { readAnalyticsReturn, restoreAnalyticsReturnScroll } from '@/lib/analytics-navigation';
 import AnalyticsAchievements, { effectWords } from './AnalyticsAchievements';
@@ -15,7 +14,8 @@ import { analyticsMemberText, type AnalyticsPresentation } from '@/lib/analytics
 type Row = Record<string, any>;
 type Selection = { title: string; period?: any; evidence?: any[]; note?: string; call?: Row; review?: Row; kind?: string; };
 // Achievements (badges, rank, score) is hidden: for a first-time freelancer it is a distraction (14 Oct 2026).
-const TABS = ['This week', 'Your numbers'];
+// The scorecard is the same for every member: every stage, part and check, nothing hidden (12 Dec 2026).
+const TABS = ['Scorecard', 'Your numbers'];
 const POINT_NAMES = ['Opening and agenda', 'Current state', 'Problem and cost', 'Goal and scope', 'Budget before price', 'Decision maker and timeline', 'Why you', 'Objections', 'Next step on Upwork'];
 const list = (value: any): Row[] => Array.isArray(value) ? value : [];
 const plain = analyticsMemberText;
@@ -23,7 +23,6 @@ const evidence = (row: Row = {}) => list(row.evidence || row.evidence_lead_ids |
 const periodText = (value: any) => !value ? 'Period unavailable' : typeof value === 'string' ? plain(value) : `${value.start || 'Unknown start'} to ${value.end || 'Unknown end'}`;
 const effectText = (goal: Row) => goal.effect_text || ({worked:'Improvement observed',not:'No improvement observed',undecided:'Too early to tell'} as Row)[goal.effect] || 'Effect unknown';
 /** Member copy without the measurement-window phrasing: "14 of 20 reached a booking", nothing more. */
-const tidy = (value: any) => plain(value).replace(/\s+(?:in|within|over) the (?:observed )?(?:last )?\d*-?(?:day )?window\b/gi, '');
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const checkDay = (iso: any) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
@@ -111,14 +110,13 @@ export const goalMatches = (goal:Row, other:Row) => {
 export default function AnalyticsPage() {
   const {state,openAnalyticsLeads,closeDrawer}=useCockpit();
   const [tab,setTab]=useState(0);
-  // Which step's checks are open: the stuck one first, any other one a click away.
-  const [area,setArea]=useState<string|null>(null);
   useEffect(()=>{const saved=readAnalyticsReturn();if(saved){setTab(Math.min(saved.tab,TABS.length-1));restoreAnalyticsReturnScroll();}closeDrawer?.();},[closeDrawer]);
   const tabs=useRef<(HTMLButtonElement|null)[]>([]);
   const go=(index:number)=>{closeDrawer?.();setTab(index);tabs.current[index]?.focus();};
   if(!state)return null;
   const analytics=state.analytics || {},snapshot=analytics.latest,jobs=list(state.jobs);
-  if(!snapshot)return <section className="an-shell"><h1>Your weekly analytics</h1><Empty>No weekly review yet. Run <code>/analytics</code>.</Empty></section>;
+  // No weekly review yet: the scorecard still shows whole, with code's own counts and every other check marked not checked.
+  if(!snapshot)return <div className="an-shell"><div className="an-page-content"><Scorecard view={state.diagnosis}/></div></div>;
   const p:AnalyticsPresentation & Row=snapshot.presentation || {},progress:Row=p.progress_strip || p.progress || {},north=snapshot.north_star || {},verdict=snapshot.verdict || {},periods=snapshot.periods || {},conversations:Row=snapshot.conversations || p.conversations || {};
   const activeGoals=list(analytics.goals?.goals || analytics.goals);
   const goals=(analytics.goals_week ? activeGoals : list(snapshot.goals_next).length ? list(snapshot.goals_next) : activeGoals.length ? activeGoals : list(p.goal_cards)).map(goal => ({...goal,...list(p.goal_cards).find(card => goalMatches(goal,card))})).filter((goal,index,all)=>all.findIndex(other=>String(other.goal_id || other.change || other.text || other.kpi).trim().toLowerCase()===String(goal.goal_id || goal.change || goal.text || goal.kpi).trim().toLowerCase())===index);
@@ -151,12 +149,9 @@ export default function AnalyticsPage() {
     <details className={`an-methodology${tab===1 ? ' an-methodology-inline' : ''}`}><summary aria-label="How this review is measured" title="How this review is measured">ⓘ</summary><div><p>{periodText(periods.activity || snapshot.window)}. Rates compare the last 28 days with the 28 days before; open cases stay separate.</p><p>Last sync {plain(periods.synced_at || state.sync?.synced_at || 'not recorded')}. Next review {plain(p.next_run_day || analytics.next_run_day || 'Monday')}.</p>{list(snapshot.coverage?.missing).filter((gap,i,all)=>all.findIndex(other=>sourceLabel(other,jobs)===sourceLabel(gap,jobs) && sourceInstruction(other)===sourceInstruction(gap))===i).map((gap,i)=><p key={i}>{sourceLabel(gap,jobs)} unknown. {sourceInstruction(gap)}</p>)}</div></details>
     {(state.analytics_due || list(analytics.errors).length>0) && <p className="an-due">{state.analytics_due ? 'Weekly review due.' : 'Some saved evidence could not be read.'} Run <code>/analytics</code>. {list(analytics.errors).map(plain).join(' ')}</p>}
     <section role="tabpanel" id="analytics-panel-0" aria-labelledby="analytics-tab-0" hidden={tab!==0} tabIndex={0}>
-      <section className="an-week-plan"><h1>This week: {plain(p.focus?.headline || verdict.headline || list(p.scorecard).find(row=>row.key===verdict.kpi)?.name || snapshot.kpis?.[verdict.kpi]?.label || 'Agree your focus in /analytics')}</h1>{(p.focus?.reason || verdict.reason || verdict.sentence) && <p>{tidy(p.focus?.reason || verdict.reason || verdict.sentence)}</p>}
-        <HorizontalFunnel funnel={snapshot.funnel_five} selected={area || state.diagnosis?.stuck} onSelect={setArea}/>
-      </section>
-      <CheckList diagnosis={state.diagnosis} week={snapshot.week} area={area || state.diagnosis?.stuck}/>
-      {priorGoals.length>0 && <div className="an-ended-goals"><span className="an-meta">Last week</span>{priorGoals.map((goal,i)=><PriorGoal key={goal.goal_id || i} goal={goal} choose={choose} showTitle/>)}</div>}
       <SplitTestCard test={state.split_test}/>
+      {priorGoals.length>0 && <div className="an-ended-goals"><span className="an-meta">Last week</span>{priorGoals.map((goal,i)=><PriorGoal key={goal.goal_id || i} goal={goal} choose={choose} showTitle/>)}</div>}
+      <Scorecard view={state.diagnosis}/>
     </section>
     <section role="tabpanel" id="analytics-panel-1" aria-labelledby="analytics-tab-1" hidden={tab!==1} tabIndex={0}>
       <FunnelScorecard scorecard={list(p.scorecard)} kpis={snapshot.kpis || {}} jobs={jobs} currency={north.currency} weekStart={periods.activity?.start} choose={choose} onConversations={()=>go(0)}/>

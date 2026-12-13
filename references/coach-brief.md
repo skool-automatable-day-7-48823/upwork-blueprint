@@ -122,7 +122,8 @@ dashboard; the chat carries only what to act on. First name, "you", kind and dir
 1. **Opening**, 2 sentences: any money won this week, then the step they are stuck on, in plain words.
 2. The funnel, one line: compute's `funnel_five.sentence`, quoted exactly as code wrote it.
 3. **What will move the needle**: the stuck stage's movers saved by `diagnosis.py`, in order. Each is one
-   bullet: the title in bold and its data, as saved; then its own line starting **Do this:**.
+   bullet: the problem in bold and why it is a problem, its data as saved; then its own line starting **Do this:**.
+   Every other check, good and bad, is on the dashboard's scorecard: point there, never copy it in.
 4. **Coach's note**: the stuck stage's note as saved, one bullet a line, when it has one.
 5. A line starting **The test:** the tested mover's old way against its new one, in plain words; the
    winner becomes the default. From the second week: who is winning, in one plain sentence.
